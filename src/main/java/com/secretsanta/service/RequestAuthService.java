@@ -40,9 +40,20 @@ public class RequestAuthService {
         return participantRepo.findById(userId);
     }
 
+    /**
+     * A user may belong to many events (same email, different event rows), so
+     * access is checked against all participant rows that share the logged-in
+     * email — not only the one the token happens to name. The token itself is
+     * still verified by {@link com.secretsanta.config.JwtFilter}, so the email
+     * can be trusted.
+     */
     public boolean canAccessEvent(HttpServletRequest request, Long eventId) {
-        Long tokenEventId = currentEventId(request);
-        return eventId != null && eventId.equals(tokenEventId);
+        String email = currentEmail(request);
+        if (eventId == null || email == null) {
+            return false;
+        }
+        return participantRepo.findAllByEmailIgnoreCase(email).stream()
+                .anyMatch(p -> eventId.equals(p.getEventId()));
     }
 
     public boolean isEventAdmin(HttpServletRequest request, Long eventId) {

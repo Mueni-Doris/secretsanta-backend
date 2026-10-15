@@ -19,10 +19,14 @@ public class Event {
     @Column(nullable = false)
     private String name;
 
-    @Column(name = "draw_date")
+    @Column(name = "draw_date", nullable = true)
     private String drawDate;
 
-    @Column(nullable = false)
+    // Budget and draw date are no longer part of the event-creation contract, so
+    // they are optional here. The columns are kept (and still used by unrelated
+    // functionality); a default is persisted on creation so existing NOT NULL
+    // schemas keep working.
+    @Column(nullable = true)
     private String budget;
 
     private String currency;
@@ -31,6 +35,11 @@ public class Event {
 
     @Column(name = "organizer_email")
     private String organizerEmail;
+
+    // Alias used by the public event-creation payload ("ownerEmail"). Kept in sync
+    // with organizerEmail so existing functionality keeps reading organizerEmail.
+    @Column(name = "owner_email")
+    private String ownerEmail;
 
     private String status; // "active", "completed"
 

@@ -2,13 +2,18 @@ package com.secretsanta.service;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 @Service
 public class EmailService {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
 
     private final JavaMailSender mailSender;
 
@@ -31,7 +36,12 @@ public class EmailService {
     // Generic HTML Email Sender
     // ─────────────────────────────────────────────────────────────
 
-    private void sendHtmlEmail(
+    // Sends asynchronously so an SMTP round-trip (which can take tens of seconds)
+    // never blocks the HTTP request that triggered it — that blocking was what made
+    // the password-reset / event-created / invite calls appear to "time out".
+    // NOTE: must not be private — Spring's @Async proxy cannot intercept private methods.
+    @Async
+    void sendHtmlEmail(
             String to,
             String subject,
             String htmlContent
@@ -54,6 +64,8 @@ public class EmailService {
 
         } catch (MessagingException e) {
 
+            log.error("Failed to send email to {}", to, e);
+
             throw new RuntimeException(
                     "Failed to send email to " + to,
                     e
@@ -63,22 +75,29 @@ public class EmailService {
 
 
     // ─────────────────────────────────────────────────────────────
-    // 1. Organizer: Event Created
+    // 1. Organizer: Event Created (welcome + Set Password)
+    //
+    // Sent right after an event is created. Tells the owner that their email is
+    // their username and gives them a secure, single-use "Set Password" button.
+    // After setting a password they sign in with email + password. The link reuses
+    // the existing password setup/reset flow (/reset-password?token=...).
     // ─────────────────────────────────────────────────────────────
 
     public void sendEventCreatedConfirmation(
             String adminEmail,
             String eventName,
-            String drawDate,
-            String budget,
-            String currency,
-            String joinLink
+            String rules,
+            String setPasswordLink
     ) {
 
         String eventImageUrl =
                 emailImageBaseUrl + "/zsantasss.jpeg";
 
         System.out.println("EVENT IMAGE URL = " + eventImageUrl);
+
+        String safeRules = (rules == null || rules.isBlank())
+                ? "No special rules set"
+                : rules;
 
         String html = """
                 <!DOCTYPE html>
@@ -106,19 +125,6 @@ public class EmailService {
                             padding: 28px 30px 24px 30px;
                             text-align: center;
                         ">
-
-                        //     <img
-                        //         src="%s"
-                        //         alt="Secret Santa"
-                        //         width="130"
-                        //         style="
-                        //             width: 10px;
-                        //             max-width: 100%%;
-                        //             height: auto;
-                        //             display: inline-block;
-                        //             margin-bottom: 14px;
-                        //         "
-                        //     />
 
                             <h1 style="
                                 margin: 0;
@@ -193,16 +199,13 @@ public class EmailService {
                                     <strong>Event:</strong> %s
                                     <br>
 
-                                    <strong>Draw Date:</strong> %s
-                                    <br>
-
-                                    <strong>Budget:</strong> %s %s
+                                    <strong>Rules:</strong> %s
                                 </p>
 
                             </div>
 
 
-                            <!-- INVITATION -->
+                            <!-- SET PASSWORD / ACCOUNT SETUP -->
                             <div style="
                                 background-color: #f3f7f2;
                                 border-radius: 10px;
@@ -216,7 +219,7 @@ public class EmailService {
                                     color: #4b554f;
                                     font-size: 18px;
                                 ">
-                                    Invite your participants
+                                    Activate your account
                                 </h3>
 
                                 <p style="
@@ -225,8 +228,34 @@ public class EmailService {
                                     font-size: 14px;
                                     line-height: 1.6;
                                 ">
-                                    Share your invitation link with everyone
-                                    you'd like to join the gift exchange.
+                                    <strong>Your email address is your username.</strong>
+                                    Set your password below, then sign in with your
+                                    email and password to manage your event.
+                                </p>
+
+                                <a
+                                    href="%s"
+                                    style="
+                                        display: inline-block;
+                                        background-color: #b43b35;
+                                        color: #ffffff;
+                                        text-decoration: none;
+                                        padding: 13px 26px;
+                                        border-radius: 7px;
+                                        font-size: 14px;
+                                        font-weight: bold;
+                                    "
+                                >
+                                    Set Password
+                                </a>
+
+                                <p style="
+                                    margin: 16px 0 0 0;
+                                    color: #8a8078;
+                                    font-size: 12px;
+                                    line-height: 1.6;
+                                ">
+                                    This link is single-use and expires in 72 hours.
                                 </p>
 
                             </div>
@@ -280,12 +309,9 @@ public class EmailService {
                 </body>
                 </html>
                 """.formatted(
-                eventImageUrl,
                 eventName,
-                drawDate,
-                currency,
-                budget,
-                joinLink
+                safeRules,
+                setPasswordLink
         );
 
         sendHtmlEmail(
@@ -754,7 +780,7 @@ public class EmailService {
     public void sendInvite(
             String toEmail,
             String eventName,
-            String joinLink
+            String setPasswordLink
     ) {
 
         String html = """
@@ -836,8 +862,9 @@ public class EmailService {
                                     color: #655653;
                                     line-height: 1.6;
                                 ">
-                                    Join the event, submit your wishlist
-                                    and get ready for the draw.
+                                    Click below to set your own password,
+                                    then submit your wishlist and get ready
+                                    for the draw.
                                 </p>
 
                                 <a
@@ -853,10 +880,21 @@ public class EmailService {
                                         font-weight: bold;
                                     "
                                 >
-                                    Join Secret Santa
+                                    Set Password
                                 </a>
 
                             </div>
+
+
+                            <p style="
+                                font-size: 13px;
+                                line-height: 1.7;
+                                color: #737b76;
+                            ">
+                                This link expires in 72 hours.
+                                If you were not expecting this invitation,
+                                you can safely ignore this email.
+                            </p>
 
 
                             <p style="
@@ -895,7 +933,7 @@ public class EmailService {
                 </html>
                 """.formatted(
                 eventName,
-                joinLink
+                setPasswordLink
         );
 
         sendHtmlEmail(

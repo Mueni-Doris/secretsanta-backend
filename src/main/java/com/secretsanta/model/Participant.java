@@ -8,7 +8,10 @@ import java.time.LocalDateTime;
 import java.util.Locale;
 
 @Entity
-@Table(name = "participants")
+@Table(name = "participants", uniqueConstraints = {
+        // The same email may join many different events, but only once per event.
+        @UniqueConstraint(name = "uk_participant_email_event", columnNames = {"email", "event_id"})
+})
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -27,7 +30,7 @@ public class Participant {
     @Column(nullable = false)
     private String email;
 
-    // Hashed password — set when participant accepts invite
+    // Hashed password — set when the participant completes password setup
     @Column(name = "password_hash")
     private String passwordHash;
 
