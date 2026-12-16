@@ -35,3 +35,15 @@ build/
 .vscode/
 .env
 *.sql
+
+error.log
+startup.log
+
+# Sensitive and generated files
+*.log
+.env
+.env.*
+!.env.example
+*.dump
+secretsanta_dump.sql
+secretsanta_compatible.sql
